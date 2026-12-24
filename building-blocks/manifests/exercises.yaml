@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: log-settings
+  namespace: exercises
+data:
+  information.txt: this text is from file
+  MESSAGE: hello world
+  COUNTER_URL: http://ping-pong/count
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-output
+  namespace: exercises
+spec:
+  selector:
+    matchLabels:
+      app: log-output
+  template:
+    metadata:
+      labels:
+        app: log-output
+    spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: status
+          emptyDir: {}
+        - name: information
+          configMap:
+            name: log-settings
+            items:
+              - key: information.txt
+                path: information.txt
+      containers:
+        - name: reader
+          image: log-output:course-2026
+          imagePullPolicy: Never
+          env:
+            - name: INFO_PATH
+              value: /config/information.txt
+            - name: COUNTER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: log-settings
+                  key: COUNTER_URL
+            - name: MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: log-settings
+                  key: MESSAGE
+          volumeMounts:
+            - {name: status, mountPath: /status, readOnly: true}
+            - {name: information, mountPath: /config, readOnly: true}
+        - name: writer
+          image: log-output:course-2026
+          imagePullPolicy: Never
+          command: ["node", "writer.js"]
+          volumeMounts:
+            - {name: status, mountPath: /status}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: log-output
+  namespace: exercises
+spec:
+  selector:
+    app: log-output
+  ports:
+    - {port: 80, targetPort: 3000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ping-pong
+  namespace: exercises
+spec:
+  selector:
+    matchLabels:
+      app: ping-pong
+  template:
+    metadata:
+      labels:
+        app: ping-pong
+    spec:
+      containers:
+        - name: ping-pong
+          image: ping-pong:course-2026
+          imagePullPolicy: Never
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ping-pong
+  namespace: exercises
+spec:
+  selector:
+    app: ping-pong
+  ports:
+    - {port: 80, targetPort: 3000}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: exercises
+  namespace: exercises
+spec:
+  rules:
+    - host: chapter3.local
+      http:
+        paths:
+          - path: /log
+            pathType: Exact
+            backend:
+              service:
+                name: log-output
+                port: {number: 80}
+          - path: /pingpong
+            pathType: Exact
+            backend:
+              service:
+                name: ping-pong
+                port: {number: 80}

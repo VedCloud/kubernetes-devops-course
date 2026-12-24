@@ -86,3 +86,22 @@ jobs:
           curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18080/image -o /tmp/after.png
           cmp /tmp/before.png /tmp/after.png
           curl --fail --silent --show-error http://127.0.0.1:18080/ | grep -F 'maxlength="140"'
+      - name: Verify namespaced applications, HTTP counter, and Todo API
+        run: |
+          docker build -t todo-backend:course-2026 building-blocks/todo-backend
+          k3d image import todo-backend:course-2026 -c course-2026
+          kubectl apply -f building-blocks/manifests/namespaces.yaml
+          kubectl apply -f building-blocks/manifests/exercises.yaml
+          kubectl apply -f building-blocks/manifests/project.yaml
+          kubectl -n exercises rollout status deployment/ping-pong --timeout=120s
+          kubectl -n exercises rollout status deployment/log-output --timeout=120s
+          kubectl -n project rollout status deployment/todo-backend --timeout=120s
+          kubectl -n project rollout status deployment/todo --timeout=120s
+          curl -fsS --retry 15 --retry-delay 1 --retry-all-errors -H 'Host: chapter3.local' http://127.0.0.1:18080/log | tee /tmp/chapter3-log
+          grep -Fx 'file content: this text is from file' /tmp/chapter3-log
+          grep -Fx 'env variable: MESSAGE=hello world' /tmp/chapter3-log
+          grep -E 'Ping / Pongs: 0$' /tmp/chapter3-log
+          curl -fsS -H 'Host: chapter3.local' http://127.0.0.1:18080/pingpong | grep -Fx 'pong 0'
+          curl -fsS -H 'Host: chapter3.local' http://127.0.0.1:18080/log | grep -E 'Ping / Pongs: 1$'
+          curl -fsS -H 'Host: chapter3.local' -H 'Content-Type: application/json' -d '{"todo":"Check HTTP pod connectivity"}' http://127.0.0.1:18080/todos
+          curl -fsS -H 'Host: chapter3.local' http://127.0.0.1:18080/todos | grep -F 'Check HTTP pod connectivity'

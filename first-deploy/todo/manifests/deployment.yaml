@@ -28,6 +28,12 @@ spec:
               value: "3000"
             - name: IMAGE_CACHE_DIR
               value: /images
+            - name: IMAGE_SOURCE
+              value: https://picsum.photos/1200
+            - name: IMAGE_CACHE_MS
+              value: "3600000"
+            - name: TODO_MAX_LENGTH
+              value: "140"
           ports:
             - name: http
               containerPort: 3000

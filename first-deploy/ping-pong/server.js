@@ -12,6 +12,11 @@ if (file) {
 }
 
 const server = http.createServer((request, response) => {
+  if (request.method === 'GET' && request.url === '/count') {
+    response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    response.end(`${requests}\n`);
+    return;
+  }
   if (request.method !== 'GET' || request.url !== '/pingpong') {
     response.writeHead(404).end();
     return;
@@ -32,4 +37,4 @@ const server = http.createServer((request, response) => {
   requests = next;
 });
 
-server.listen(3000, '0.0.0.0');
+server.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
