@@ -27,12 +27,15 @@ jobs:
         run: |
           docker build -t todo:course-2026 first-deploy/todo
           docker build -t log-output:course-2026 first-deploy/log-output
-          k3d cluster create course-2026 --wait
-          k3d image import todo:course-2026 log-output:course-2026 -c course-2026
+          docker build -t ping-pong:course-2026 first-deploy/ping-pong
+          k3d cluster create course-2026 --wait -p '127.0.0.1:18080:80@loadbalancer' -p '127.0.0.1:18081:30080@server:0'
+          k3d image import todo:course-2026 log-output:course-2026 ping-pong:course-2026 -c course-2026
           kubectl apply -f first-deploy/todo/manifests/
           kubectl apply -f first-deploy/log-output/manifests/
+          kubectl apply -f first-deploy/ping-pong/manifests/
           kubectl rollout status deployment/todo --timeout=120s
           kubectl rollout status deployment/log-output --timeout=120s
+          kubectl rollout status deployment/ping-pong --timeout=120s
           kubectl logs deployment/todo | grep -Fx 'Server started in port 3000'
       - name: Verify log output after a restart
         run: |
@@ -48,3 +51,17 @@ jobs:
             $2 != id { bad = 1 }
             END { exit (bad || NR < 2) }
           ' /tmp/log-output.txt
+      - name: Verify port forwarding, NodePort, and Ingress
+        run: |
+          kubectl port-forward deployment/todo 13000:3000 > /tmp/port-forward.log 2>&1 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:13000/ | grep -Fx 'Todo app'
+          kubectl apply -f first-deploy/todo/manifests/nodeport/service.yaml
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:18081/ | grep -Fx 'Todo app'
+          kubectl delete -f first-deploy/todo/manifests/nodeport/service.yaml
+          kubectl apply -f first-deploy/networking/ingress.yaml
+          curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/ | grep -Fx 'Todo app'
+          curl --fail --silent --show-error http://127.0.0.1:18080/log | grep -E 'Z: [0-9a-f-]{36}$'
+          curl --fail --silent --show-error http://127.0.0.1:18080/pingpong | grep -Fx 'pong 0'
+          curl --fail --silent --show-error http://127.0.0.1:18080/pingpong | grep -Fx 'pong 1'

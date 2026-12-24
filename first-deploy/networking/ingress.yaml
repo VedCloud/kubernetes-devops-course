@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: first-deploy
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /log
+            pathType: Exact
+            backend:
+              service:
+                name: log-output
+                port:
+                  number: 80
+          - path: /pingpong
+            pathType: Exact
+            backend:
+              service:
+                name: ping-pong
+                port:
+                  number: 80
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: todo
+                port:
+                  number: 80
