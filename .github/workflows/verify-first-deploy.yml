@@ -30,6 +30,7 @@ jobs:
           docker build -t ping-pong:course-2026 first-deploy/ping-pong
           k3d cluster create course-2026 --wait -p '127.0.0.1:18080:80@loadbalancer' -p '127.0.0.1:18081:30080@server:0'
           k3d image import todo:course-2026 log-output:course-2026 ping-pong:course-2026 -c course-2026
+          kubectl apply -f first-deploy/storage/shared-counter.yaml
           kubectl apply -f first-deploy/todo/manifests/
           kubectl apply -f first-deploy/log-output/manifests/
           kubectl apply -f first-deploy/ping-pong/manifests/
@@ -40,13 +41,13 @@ jobs:
       - name: Verify log output after a restart
         run: |
           old_pod=$(kubectl get pods -l app=log-output -o jsonpath='{.items[0].metadata.name}')
-          before=$(kubectl logs "$old_pod" | awk 'NR == 1 {print $2}')
+          before=$(kubectl logs "$old_pod" -c writer | awk 'NR == 1 {print $2}')
           test -n "$before"
           kubectl rollout restart deployment/log-output
           kubectl rollout status deployment/log-output --timeout=120s
           kubectl wait --for=delete "pod/$old_pod" --timeout=90s
           sleep 6
-          kubectl logs deployment/log-output | tee /tmp/log-output.txt
+          kubectl logs deployment/log-output -c writer | tee /tmp/log-output.txt
           awk -v before="$before" '
             $2 == "" || $2 == before { bad = 1 }
             NR == 1 { id = $2 }
@@ -58,12 +59,30 @@ jobs:
           kubectl port-forward deployment/todo 13000:3000 > /tmp/port-forward.log 2>&1 &
           forward=$!
           trap 'kill "$forward" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:13000/ | grep -Fx 'Todo app'
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:13000/ | grep -Fx '<h1>Todo app</h1>'
           kubectl apply -f first-deploy/todo/manifests/nodeport/service.yaml
-          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18081/ | grep -Fx 'Todo app'
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18081/ | grep -Fx '<h1>Todo app</h1>'
           kubectl delete -f first-deploy/todo/manifests/nodeport/service.yaml
           kubectl apply -f first-deploy/networking/ingress.yaml
-          curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/ | grep -Fx 'Todo app'
-          curl --fail --silent --show-error http://127.0.0.1:18080/log | grep -E 'Z: [0-9a-f-]{36}$'
+          curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/ | grep -Fx '<h1>Todo app</h1>'
+          curl --fail --silent --show-error http://127.0.0.1:18080/log | grep -E 'Z: [0-9a-f-]{36}\. Ping / Pongs: 0$'
           curl --fail --silent --show-error http://127.0.0.1:18080/pingpong | grep -Fx 'pong 0'
           curl --fail --silent --show-error http://127.0.0.1:18080/pingpong | grep -Fx 'pong 1'
+      - name: Verify stored count and cached image across restarts
+        run: |
+          kubectl rollout restart deployment/ping-pong
+          kubectl rollout status deployment/ping-pong --timeout=120s
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18080/pingpong | grep -Fx 'pong 2'
+          curl --fail --silent --show-error http://127.0.0.1:18080/log | grep -E 'Ping / Pongs: 3$'
+          kubectl run picsum-fixture --image=todo:course-2026 --image-pull-policy=Never --port=3000 --expose --command -- node -e 'require("node:http").createServer((q,r)=>{r.setHeader("Content-Type","image/png");r.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+RUAAAAASUVORK5CYII=","base64"))}).listen(3000)'
+          kubectl wait --for=condition=Ready pod/picsum-fixture --timeout=60s
+          kubectl set env deployment/todo IMAGE_SOURCE=http://picsum-fixture:3000/
+          kubectl rollout status deployment/todo --timeout=120s
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18080/image -o /tmp/before.png
+          test -s /tmp/before.png
+          kubectl delete pod picsum-fixture
+          kubectl rollout restart deployment/todo
+          kubectl rollout status deployment/todo --timeout=120s
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18080/image -o /tmp/after.png
+          cmp /tmp/before.png /tmp/after.png
+          curl --fail --silent --show-error http://127.0.0.1:18080/ | grep -F 'maxlength="140"'

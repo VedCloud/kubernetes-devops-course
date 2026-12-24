@@ -11,7 +11,32 @@ spec:
       labels:
         app: log-output
     spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: status
+          emptyDir: {}
+        - name: counter
+          persistentVolumeClaim:
+            claimName: shared-counter
       containers:
-        - name: log-output
+        - name: reader
           image: log-output:course-2026
           imagePullPolicy: Never
+          env:
+            - name: COUNTER_PATH
+              value: /counter/requests
+          volumeMounts:
+            - name: status
+              mountPath: /status
+              readOnly: true
+            - name: counter
+              mountPath: /counter
+              readOnly: true
+        - name: writer
+          image: log-output:course-2026
+          imagePullPolicy: Never
+          command: ["node", "writer.js"]
+          volumeMounts:
+            - name: status
+              mountPath: /status

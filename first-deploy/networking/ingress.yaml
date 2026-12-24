@@ -27,3 +27,10 @@ spec:
                 name: todo
                 port:
                   number: 80
+          - path: /image
+            pathType: Exact
+            backend:
+              service:
+                name: todo
+                port:
+                  number: 80

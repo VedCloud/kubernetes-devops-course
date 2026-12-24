@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: ping-pong
 spec:
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: ping-pong
@@ -11,6 +13,20 @@ spec:
       labels:
         app: ping-pong
     spec:
+      volumes:
+        - name: counter
+          persistentVolumeClaim:
+            claimName: shared-counter
+      initContainers:
+        - name: prepare-counter
+          image: ping-pong:course-2026
+          imagePullPolicy: Never
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "chown 1000:1000 /counter && chmod 0770 /counter"]
+          volumeMounts:
+            - name: counter
+              mountPath: /counter
       containers:
         - name: ping-pong
           image: ping-pong:course-2026
@@ -18,6 +34,12 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          env:
+            - name: COUNTER_PATH
+              value: /counter/requests
+          volumeMounts:
+            - name: counter
+              mountPath: /counter
 ---
 apiVersion: v1
 kind: Service
