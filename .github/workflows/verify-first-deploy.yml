@@ -60,7 +60,7 @@ jobs:
           trap 'kill "$forward" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:13000/ | grep -Fx 'Todo app'
           kubectl apply -f first-deploy/todo/manifests/nodeport/service.yaml
-          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:18081/ | grep -Fx 'Todo app'
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:18081/ | grep -Fx 'Todo app'
           kubectl delete -f first-deploy/todo/manifests/nodeport/service.yaml
           kubectl apply -f first-deploy/networking/ingress.yaml
           curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/ | grep -Fx 'Todo app'
