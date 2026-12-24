@@ -39,10 +39,12 @@ jobs:
           kubectl logs deployment/todo | grep -Fx 'Server started in port 3000'
       - name: Verify log output after a restart
         run: |
-          before=$(kubectl logs deployment/log-output | head -n 1 | awk '{print $2}')
+          old_pod=$(kubectl get pods -l app=log-output -o jsonpath='{.items[0].metadata.name}')
+          before=$(kubectl logs "$old_pod" | awk 'NR == 1 {print $2}')
           test -n "$before"
           kubectl rollout restart deployment/log-output
           kubectl rollout status deployment/log-output --timeout=120s
+          kubectl wait --for=delete "pod/$old_pod" --timeout=90s
           sleep 6
           kubectl logs deployment/log-output | tee /tmp/log-output.txt
           awk -v before="$before" '
